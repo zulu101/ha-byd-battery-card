@@ -1,124 +1,143 @@
-# BYD Battery-Box HVS Card (Fronius Gen24)
+# BYD Battery Card
 
-Eine Lovelace-Card für Home Assistant, die eine **BYD Battery-Box Premium HVS** an einem **Fronius Gen24** anzeigt und steuert.
+Lovelace-Karte für eine **BYD Battery-Box Premium HVS/HVM** an einem **Fronius GEN24** (Integration „Fronius“ mit Modbus-Speichersteuerung). Sie zeigt und steuert:
 
-![Vorschau](preview.png)
+- **Grafik der Battery-Box**: Die Module füllen sich mit dem Ladestand. Die Mindestreserve ist als rote Linie markiert, beim Laden läuft eine Animation.
+- **Ladestand** mit Status (Lädt / Entlädt / Ruhezustand / Zwangsladung), Leistung und Restzeit bis voll oder bis zur Reserve
+- **Messwerte**: gespeicherte und bis zur Reserve nutzbare Energie, Spannung, Temperatur
+- **Geschätzte Restlaufzeit** bis zur Reserve: beim Entladen mit der aktuellen Entladeleistung, sonst mit dem durchschnittlichen Hausverbrauch der letzten 30 Minuten
+- **Mindestladestand einstellen** (Schieberegler und −/+)
+- **Laden aus dem Netz** erlauben oder verbieten
+- **Schnell aus dem Netz laden** (Zwangsladung): Ziel direkt auf der Karte wählen (80 / 90 / 100 %), mit Bestätigung und einstellbarer Leistung
 
-## Funktionen
+Keine Abhängigkeiten, Deutsch und Englisch, Hell- und Dunkelmodus, visueller Editor.
 
-| Funktion | Umsetzung |
-|---|---|
-| Aktueller Ladestand | großer %-Wert und Füllstand in der HVS-Grafik, grün / orange (< 25 %) / rot (≤ Mindestladestand) |
-| Mindestladestand anzeigen | Wert in der Liste und rote, gestrichelte Linie in der Grafik |
-| Mindestladestand einstellen | Schieberegler, ruft `number.set_value` auf |
-| Laden aus dem Netz | Schalter: Modus `Charge from Grid` mit einstellbarer Leistung (Standard 3000 W); ein zweiter Klick stellt zurück auf `Auto` |
-| Schnell voll laden | Modus `Charge from Grid` mit maximaler Leistung; eine Automation stellt bei 100 % zurück auf `Auto` |
-| Grafik der BYD HVS | **Produktfoto** (`image`) mit perspektivisch eingefärbten Modulen. Ohne Foto: eigene SVG-Zeichnung mit 2–5 Modulen |
+## Voraussetzungen
 
-Zusätzlich zeigt die Card die Lade- bzw. Entladeleistung, die gespeicherte Energie in kWh und den aktuellen Speichermodus. Ein Klick auf einen Wert öffnet den More-Info-Dialog der Entität.
+| Gerät | Entitäten | Zweck |
+| :--- | :--- | :--- |
+| BYD Battery-Box (Fronius-Integration) | Ladezustand, Spannung DC, Stromstärke DC, Temperatur, Maximale Kapazität, MinRsvPct | Anzeige |
+| SolarNet (Fronius-Integration, optional) | Leistung Verbrauch | Restlaufzeit im Ruhezustand |
+| Fronius-Wechselrichter (Modbus) | `number` Mindestreserve der Batterie, `switch` Batterieladung aus dem Netz, `number` Grenzwert für die Entladeleistung der Batterie, `switch` Begrenzung der Entladeleistung der Batterie | Steuerung |
 
-## ⚠️ Wichtig: Die Fronius-Integration kann nur lesen
-
-Die offizielle **Fronius-Integration** in Home Assistant nutzt die *Solar API*. Darüber kann sie Werte nur lesen, zum Beispiel den Ladestand. Um den Mindestladestand zu ändern oder aus dem Netz zu laden, braucht es **Modbus TCP**. Am einfachsten geht das mit der HACS-Integration **[fronius_modbus](https://github.com/redpomodoro/fronius_modbus)**. Sie stellt diese Entitäten bereit:
-
-- `select` **Storage Control Mode** mit den Optionen `Auto`, `Charge from Grid`, `Discharge to Grid`, `Block discharging` …
-- `number` **Minimum Reserve** (heißt in der Fronius-Weboberfläche „Reserve Capacity“)
-- `number` **Grid Charge Power** (W)
-
-**Einstellungen am Wechselrichter** (Weboberfläche des Gen24):
-
-1. *Kommunikation → Modbus*: „Wechselrichter-Steuerung über Modbus“ bzw. „Control secondary inverter via Modbus TCP“ aktivieren, „Steuerung erlauben“ einschalten und als SunSpec Model Type **`int + SF`** wählen.
-2. Zeitabhängige Batteriesteuerung (Lade-/Entladepläne) **deaktivieren**.
-3. Das Laden der Batterie aus dem öffentlichen Netz **zulassen** (unter *Batteriemanagement*).
-4. Die Firmware muss mindestens **1.34.6-1** sein.
+Am Wechselrichter muss die Modbus-Steuerung (Modbus TCP, „Wechselrichter-Steuerung über Modbus“) aktiviert sein.
 
 ## Installation
 
-### Über HACS
+### HACS (benutzerdefiniertes Repository)
 
-*HACS → ⋮ → Benutzerdefinierte Repositories* → URL dieses Repos, Typ **Dashboard** → „BYD Battery-Box HVS Card“ installieren. Weiter mit Schritt 3.
+1. HACS → ⋮ → **Benutzerdefinierte Repositories** → `https://github.com/zulu101/ha-byd-battery-card`, Typ **Dashboard**.
+2. **BYD Battery Card** installieren und den Browser neu laden.
 
 ### Manuell
 
-1. Kopiere `byd-battery-card.js` nach `/config/www/byd-battery-card.js`.
-2. Füge die Datei unter *Einstellungen → Dashboards → ⋮ → Ressourcen* hinzu:
-   - URL: `/local/byd-battery-card.js`
-   - Typ: **JavaScript-Modul**
-3. Optional, aber für „Schnell voll laden“ empfohlen: Kopiere `byd_battery_package.yaml` nach `/config/packages/`. Das Package legt `input_boolean.byd_schnellladung` und die Automationen an, die bei 100 % (oder spätestens nach 4 h) zurück auf `Auto` stellen.
-4. Lade den Browser neu (Strg+F5) und füge die Card hinzu.
-
-## Produktfoto verwenden
-
-1. Kopiere das Foto der HVS (freigestellt, 1333 × 2000 px, transparenter Hintergrund) nach `/config/www/byd-hvs.webp`.
-2. Trage es in der Card ein: `image: /local/byd-hvs.webp`.
-
-Die Card legt eine halbtransparente Füllung über die Vorderseite der Module. Die Füllung folgt der Perspektive des Fotos und wird darunter gemischt (Mischmodus *multiply*), damit Kanten und Griffe sichtbar bleiben. Die Linie für den Mindestladestand läuft ebenfalls schräg mit, und der Taster an der BCU leuchtet in der Zustandsfarbe.
-
-Wenn du ein anderes Foto nimmst, passe die Eckpunkte der Modul-Vorderseite in Pixeln an:
-
-```yaml
-image: /local/mein-foto.png
-image_geometry:
-  width: 1333          # Bildbreite in px
-  height: 2000         # Bildhöhe in px
-  viewBox: "270 280 790 1700"   # angezeigter Ausschnitt: x y Breite Höhe
-  xl: 303              # linke Kante der Modulfront
-  xr: 873              # rechte Kante (Übergang zur Seitenfläche)
-  topL: 558            # oberes Ende links (Unterkante der BCU)
-  topR: 526            # oberes Ende rechts
-  botL: 1613           # unteres Ende links (Oberkante des Sockels)
-  botR: 1708           # unteres Ende rechts
-  led: { x: 330, y: 412, r: 13 }  # Taster an der BCU
-```
-
-> Das Foto liegt nicht im Repository, weil die Bildrechte bei BYD liegen. Für das eigene Dashboard bindest du es lokal ein.
+1. `byd-battery-card.js` nach `config/www/byd-battery-card.js` kopieren.
+2. **Einstellungen → Dashboards → ⋮ → Ressourcen → Ressource hinzufügen**
+   URL `/local/byd-battery-card.js`, Typ **JavaScript-Modul**.
+3. Browser neu laden (ggf. Cache leeren).
 
 ## Konfiguration
 
+Im Dashboard **Karte hinzufügen → BYD Battery Card**. Batterie und Wechselrichter werden automatisch erkannt.
+
 ```yaml
 type: custom:byd-battery-card
-name: BYD HVS 10.2
-model: "10.2"                     # 5.1 | 7.7 | 10.2 | 12.8 -> 2–5 Module
-image: /local/byd-hvs.webp        # optional: Produktfoto statt SVG-Zeichnung
-# --- Lesen (Fronius-Integration) ---
-soc_entity: sensor.byd_battery_box_premium_hv_state_of_charge
-power_entity: sensor.solarnet_power_battery      # optional
-# --- Steuern (fronius_modbus) ---
-min_soc_entity: number.fronius_minimum_reserve
-mode_entity: select.fronius_storage_control_mode
-grid_charge_power_entity: number.fronius_grid_charge_power
-fast_charge_entity: input_boolean.byd_schnellladung
-# --- Optionen ---
-grid_charge_power: 3000           # W bei normaler Netzladung
-fast_charge_power: 10000          # W bei Schnellladung (wird auf das max der Entität begrenzt)
 ```
 
-> Die Entity-IDs hängen von deiner Installation ab. Prüfe sie unter *Einstellungen → Geräte & Dienste → Entitäten*.
+| Option | Typ | Standard | Beschreibung |
+| :--- | :--- | :--- | :--- |
+| `battery_device` | string | automatisch | Gerät der BYD Battery-Box |
+| `inverter_device` | string | automatisch | Fronius-Wechselrichter mit den Modbus-Steuer-Entitäten |
+| `title` | string | – | Überschrift der Karte |
+| `name` | string | Modell | Name über dem Ladestand |
+| `show_details` | bool | `true` | Messwerte anzeigen |
+| `show_controls` | bool | `true` | Steuerung anzeigen |
+| `show_force_charge` | bool | `true` | Schnellladen-Knopf anzeigen |
+| `force_charge_power` | number | `100` | Ladeleistung der Zwangsladung in % der maximalen Leistung |
+| `force_charge_target` | number | `100` | Vorausgewähltes Ziel der Zwangsladung |
+| `force_charge_targets` | list | `[80, 90, 100]` | Ziele, die auf der Karte zur Auswahl stehen |
+| `auto_stop` | bool | `true` | Zwangsladung beim Ziel-Ladestand beenden (siehe unten) |
+| `runtime_basis` | string | `average` | Restlaufzeit, wenn der Akku gerade nicht entlädt: `average` = Ø-Hausverbrauch über `average_minutes` (aus der Langzeitstatistik), `current` = aktueller Hausverbrauch |
+| `average_minutes` | number | `30` | Mittelungsfenster für den Hausverbrauch in Minuten (5–240) |
+| `modules` | number | `0` | Anzahl Module in der Grafik (`0` = aus Kapazität ÷ 2,56 kWh) |
+| `entities` | map | – | Entitäten einzeln festlegen. Rollen: `soc`, `power`, `consumption`, `voltage`, `current`, `temperature`, `capacity`, `min_soc_sensor`, `min_soc`, `grid_charge`, `discharge_limit`, `discharge_limit_switch` |
 
-### Alle Optionen
+### Beispiel: 80 % vorausgewählt, halbe Leistung, ohne Messwerte
 
-| Option | Standard | Beschreibung |
-|---|---|---|
-| `soc_entity` | – (**Pflicht**) | Sensor für den Ladestand in % |
-| `min_soc_entity` | – | `number` oder `input_number` für den Mindestladestand |
-| `mode_entity` | – | `select` für den Speichermodus |
-| `grid_charge_power_entity` | – | `number` für die Netzladeleistung |
-| `power_entity` | – | Sensor für die Batterieleistung in W |
-| `invert_power` | `false` | Vorzeichen umdrehen. Die Fronius-Integration liefert + = Entladen; die Card zeigt + = Laden. |
-| `fast_charge_entity` | – | `input_boolean`, das anzeigt, ob gerade schnell geladen wird |
-| `auto_option` | `Auto` | Option für den Normalbetrieb |
-| `grid_charge_option` | `Charge from Grid` | Option für die Netzladung |
-| `grid_charge_power` | `3000` | W bei normaler Netzladung |
-| `fast_charge_power` | `10000` | W bei Schnellladung |
-| `image` | – | Pfad zum Produktfoto, z. B. `/local/byd-hvs.webp` |
-| `image_geometry` | Werte für das Standardfoto | Eckpunkte der Modulfront im Foto (siehe oben) |
-| `model` / `modules` | `10.2` / – | Anzahl der Module in der Grafik |
-| `capacity_kwh` | Module × 2,56 | Kapazität für die kWh-Anzeige |
-| `min_soc_min` / `min_soc_max` / `min_soc_step` | `5` / `80` / `1` | Bereich des Schiebereglers |
-| `grid_charge_action`, `fast_charge_action`, `stop_action` | – | Eigene Aktionen statt der eingebauten Logik, z. B. `{service: script.byd_netzladung, data: {...}}`. Damit funktioniert die Card auch mit selbst geschriebenen Modbus-Skripten. |
+```yaml
+type: custom:byd-battery-card
+title: Hausakku
+show_details: false
+force_charge_power: 50
+force_charge_target: 80
+```
 
-## Hinweise
+### Beispiel: Entitäten manuell zuordnen
 
-- Laut fronius_modbus muss **zuerst der Modus** und **danach die Leistung** gesetzt werden. Die Card hält diese Reihenfolge ein.
-- Nach den Angaben von fronius_modbus ist die Netzladung durch die Hardware auf effektiv **etwa 50 % der Nennleistung** begrenzt.
-- Wenn im *EVU-Editor* die IO-Steuerung oder die dynamische Leistungsreduzierung Vorrang vor Modbus hat, ignoriert der Wechselrichter die Befehle.
+```yaml
+type: custom:byd-battery-card
+entities:
+  soc: sensor.byd_battery_box_premium_hv_ladezustand
+  min_soc: number.wechselrichter_mindestreserve_der_batterie
+  grid_charge: switch.wechselrichter_batterieladung_aus_dem_netz
+  discharge_limit: number.wechselrichter_grenzwert_fur_die_entladeleistung_der_batterie
+  discharge_limit_switch: switch.wechselrichter_begrenzung_der_entladeleistung_der_batterie
+```
+
+## So funktioniert die Zwangsladung
+
+Über dem Lade-Knopf wählst du das Ziel (**Laden bis 80 % · 90 % · 100 %**). Vorausgewählt ist `force_charge_target`. Liegt der Akku schon darüber, ist das nächsthöhere Ziel gewählt. Ziele, die der Akku schon erreicht hat, sind ausgegraut.
+
+Der GEN24 lädt die Batterie aus dem Netz, wenn die **Entladeleistung auf einen negativen Wert begrenzt** wird. Ein Tipp auf „Jetzt aus dem Netz vollladen“ (bzw. „… auf 80 % laden“) und ein zweiter zur Bestätigung lösen Folgendes aus:
+
+1. **Batterieladung aus dem Netz** wird eingeschaltet, falls sie aus ist.
+2. **Grenzwert für die Entladeleistung** wird auf `−force_charge_power` % gesetzt (Standard −100 %).
+3. **Begrenzung der Entladeleistung** wird eingeschaltet.
+
+Beim Stoppen stellt die Karte den Zustand von vorher wieder her: die Begrenzung, den Grenzwert und die Netzladung. Den Zustand merkt sich der Browser, in dem gestartet wurde. Wird in einem anderen Browser gestoppt, schaltet die Karte nur die Begrenzung aus.
+
+Der Wechselrichter selbst kennt kein Ziel, er lädt, bis die Zwangsladung beendet wird. Solange sie läuft, entlädt die Batterie nicht. Mit `auto_stop` beendet die Karte die Ladung beim gewählten Ziel. Das klappt aber nur, solange ein Dashboard mit der Karte offen ist, und zwar in dem Browser, in dem gestartet wurde (andere Browser kennen das gewählte Ziel nicht und nehmen `force_charge_target`). Zuverlässiger ist eine zusätzliche Automation. Sie beendet die Zwangsladung bei 100 %, für ein anderes festes Ziel `above` anpassen:
+
+```yaml
+alias: BYD Zwangsladung bei 100 % beenden
+triggers:
+  - trigger: numeric_state
+    entity_id: sensor.byd_battery_box_premium_hv_ladezustand
+    above: 99.5
+conditions:
+  - condition: state
+    entity_id: switch.wechselrichter_begrenzung_der_entladeleistung_der_batterie
+    state: "on"
+  - condition: numeric_state
+    entity_id: number.wechselrichter_grenzwert_fur_die_entladeleistung_der_batterie
+    below: 0
+actions:
+  - action: switch.turn_off
+    target:
+      entity_id: switch.wechselrichter_begrenzung_der_entladeleistung_der_batterie
+```
+
+## Restlaufzeit
+
+Die Kachel „Nutzbar bis Reserve“ zeigt, wie lange die Energie oberhalb des Mindestladestands noch reicht:
+
+- **Akku entlädt:** nutzbare Energie ÷ aktuelle Entladeleistung
+- **Ruhezustand oder Laden:** nutzbare Energie ÷ durchschnittlicher Hausverbrauch der letzten 30 Minuten (`average_minutes`). So gleichen sich kurze Spitzen wie Wasserkocher oder Föhn aus, die Schätzung folgt aber trotzdem dem, was gerade im Haus läuft. Den Durchschnitt holt die Karte alle 5 Minuten aus der Langzeitstatistik, die in 5-Minuten-Schritten gespeichert ist. Gibt es ihn nicht, nimmt sie den aktuellen Verbrauch.
+
+Den Verbrauchssensor findet die Karte über die Fronius-Integration (SolarNet „Leistung Verbrauch“) von selbst. Für einen anderen Sensor: `entities: { consumption: sensor.xyz }`. Er muss eine Langzeitstatistik haben (`state_class: measurement`), sonst gilt der aktuelle Wert.
+
+Ein Tipp auf die Grafik, den Ladestand oder einen Messwert öffnet den Detaildialog des Sensors.
+
+## Hinweis zur Grafik
+
+Die Battery-Box ist als eigene SVG-Zeichnung nachempfunden, es ist kein Produktfoto. „BYD“ und „Battery-Box“ sind Marken der BYD Company Ltd. Dieses Projekt steht in keiner Verbindung zu BYD oder Fronius.
+
+## Entwicklung
+
+`demo/index.html` rendert die Karte mit einem Schnappschuss echter Werte und simuliert die Steuerung (Szenarien: Ruhezustand, PV lädt, Entlädt, Zwangsladung, Voll, Nicht verfügbar):
+
+```bash
+python3 -m http.server 8766
+```
+
+Dann `http://127.0.0.1:8766/demo/` öffnen.

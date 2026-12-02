@@ -1,0 +1,165 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BYD Battery Card Demo</title>
+<style>
+  :root {
+    --primary-text-color: #141414; --secondary-text-color: #5e5e5e; --disabled-text-color: #9e9e9e;
+    --divider-color: #e3e3e3; --card-background-color: #fff; --secondary-background-color: #f3f4f6;
+    --primary-color: #03a9f4; --primary-background-color: #fafafa;
+  }
+  body.dark {
+    --primary-text-color: #e1e1e1; --secondary-text-color: #9b9b9b; --divider-color: #3a3a3a;
+    --card-background-color: #1c1c1c; --secondary-background-color: #282828; --primary-background-color: #111;
+  }
+  body { margin: 0; padding: 16px; background: var(--primary-background-color); font-family: Roboto, -apple-system, system-ui, sans-serif; }
+  .controls { display: flex; gap: 12px; flex-wrap: wrap; margin-bottom: 16px; color: var(--primary-text-color); font-size: 14px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 480px)); gap: 16px; align-items: start; }
+  #log { margin-top: 16px; font: 12px ui-monospace, monospace; color: var(--secondary-text-color); white-space: pre-wrap; }
+</style>
+</head>
+<body>
+<div class="controls">
+  <label>Szenario <select id="scenario">
+    <option value="real">Echte Daten (Ruhezustand)</option>
+    <option value="charge">PV lädt</option>
+    <option value="discharge">Entlädt</option>
+    <option value="force">Zwangsladung aktiv</option>
+    <option value="full">Voll</option>
+    <option value="unavailable">Nicht verfügbar</option>
+  </select></label>
+  <label>Sprache <select id="lang"><option>de</option><option>en</option></select></label>
+  <label><input type="checkbox" id="dark"> Dark Mode</label>
+</div>
+<div class="grid">
+  <div id="slot1"></div>
+  <div id="slot2" style="max-width:360px"></div>
+</div>
+<div id="log"></div>
+
+<script>
+  // minimal stand-in for HA's ha-card
+  customElements.define("ha-card", class extends HTMLElement {
+    constructor() {
+      super();
+      this.attachShadow({ mode: "open" }).innerHTML =
+        `<style>:host{display:block;background:var(--card-background-color);border-radius:12px;border:1px solid var(--divider-color);color:var(--primary-text-color)}</style><slot></slot>`;
+    }
+  });
+</script>
+<script src="../byd-battery-card.js"></script>
+<script>
+  // Snapshot of a real BYD Battery-Box Premium HVS 10.2 on a Fronius GEN24 (2 Dec 2026)
+  const BAT = "demo-battery";
+  const INV = "demo-inverter";
+  const NET = "demo-solarnet";
+  const S = (id, state, attrs) => ({ entity_id: id, state: String(state), attributes: attrs, last_updated: new Date().toISOString() });
+
+  function baseStates() {
+    const b = "sensor.byd_battery_box_premium_hv_";
+    const i = "wechselrichter_";
+    return {
+      [b + "ladezustand"]: S(b + "ladezustand", 14.5, { unit_of_measurement: "%", device_class: "battery", friendly_name: "BYD Battery-Box Premium HV Ladezustand" }),
+      [b + "spannung_dc"]: S(b + "spannung_dc", 396, { unit_of_measurement: "V", device_class: "voltage", friendly_name: "BYD Battery-Box Premium HV Spannung DC" }),
+      [b + "stromstarke_dc"]: S(b + "stromstarke_dc", 0, { unit_of_measurement: "A", device_class: "current", friendly_name: "BYD Battery-Box Premium HV Stromstärke DC" }),
+      [b + "temperatur"]: S(b + "temperatur", 25, { unit_of_measurement: "°C", device_class: "temperature", friendly_name: "BYD Battery-Box Premium HV Temperatur" }),
+      [b + "maximale_kapazitat"]: S(b + "maximale_kapazitat", 10240, { unit_of_measurement: "Wh", friendly_name: "BYD Battery-Box Premium HV Maximale Kapazität" }),
+      [b + "ausgelegte_kapazitat"]: S(b + "ausgelegte_kapazitat", 10240, { unit_of_measurement: "Wh", friendly_name: "BYD Battery-Box Premium HV Ausgelegte Kapazität" }),
+      [b + "minrsvpct"]: S(b + "minrsvpct", 15, { friendly_name: "BYD Battery-Box Premium HV MinRsvPct" }),
+      ["number." + i + "mindestreserve_der_batterie"]: S("number." + i + "mindestreserve_der_batterie", 15, { min: 0, max: 100, step: 1, mode: "auto", unit_of_measurement: "%", friendly_name: "Wechselrichter Mindestreserve der Batterie" }),
+      ["number." + i + "grenzwert_fur_die_ladeleistung_der_batterie"]: S("number." + i + "grenzwert_fur_die_ladeleistung_der_batterie", 100, { min: -100, max: 100, step: 1, unit_of_measurement: "%", friendly_name: "Wechselrichter Grenzwert für die Ladeleistung der Batterie" }),
+      ["number." + i + "grenzwert_fur_die_entladeleistung_der_batterie"]: S("number." + i + "grenzwert_fur_die_entladeleistung_der_batterie", -50, { min: -100, max: 100, step: 1, unit_of_measurement: "%", friendly_name: "Wechselrichter Grenzwert für die Entladeleistung der Batterie" }),
+      ["number." + i + "ac_leistungsgrenzwert"]: S("number." + i + "ac_leistungsgrenzwert", 100, { min: 0, max: 100, step: 1, unit_of_measurement: "%", friendly_name: "Wechselrichter AC-Leistungsgrenzwert" }),
+      ["switch." + i + "begrenzung_der_batterieladeleistung"]: S("switch." + i + "begrenzung_der_batterieladeleistung", "off", { friendly_name: "Wechselrichter Begrenzung der Batterieladeleistung" }),
+      ["switch." + i + "begrenzung_der_entladeleistung_der_batterie"]: S("switch." + i + "begrenzung_der_entladeleistung_der_batterie", "off", { friendly_name: "Wechselrichter Begrenzung der Entladeleistung der Batterie" }),
+      ["switch." + i + "batterieladung_aus_dem_netz"]: S("switch." + i + "batterieladung_aus_dem_netz", "on", { friendly_name: "Wechselrichter Batterieladung aus dem Netz" }),
+      ["sensor.solarnet_leistung_verbrauch"]: S("sensor.solarnet_leistung_verbrauch", 3965.3, { unit_of_measurement: "W", device_class: "power", friendly_name: "SolarNet Leistung Verbrauch" }),
+      ["sensor.solarnet_leistung_vom_netz"]: S("sensor.solarnet_leistung_vom_netz", 3965.3, { unit_of_measurement: "W", device_class: "power", friendly_name: "SolarNet Leistung vom Netz" }),
+      ["switch." + i + "ac_leistungsbegrenzung"]: S("switch." + i + "ac_leistungsbegrenzung", "off", { friendly_name: "Wechselrichter AC-Leistungsbegrenzung" }),
+    };
+  }
+
+  let states;
+  const set = (id, state) => (states[id] = { ...states[id], state: String(state), last_updated: new Date().toISOString() });
+
+  function applyScenario(sc) {
+    states = baseStates();
+    const b = "sensor.byd_battery_box_premium_hv_";
+    if (sc === "charge") { set(b + "ladezustand", 63.2); set(b + "stromstarke_dc", 7.4); set(b + "spannung_dc", 412); }
+    if (sc === "discharge") { set(b + "ladezustand", 48.7); set(b + "stromstarke_dc", -2.1); set(b + "spannung_dc", 405); }
+    if (sc === "force") {
+      set(b + "ladezustand", 37.5); set(b + "stromstarke_dc", 12.1); set(b + "spannung_dc", 401);
+      set("number.wechselrichter_grenzwert_fur_die_entladeleistung_der_batterie", -100);
+      set("switch.wechselrichter_begrenzung_der_entladeleistung_der_batterie", "on");
+    }
+    if (sc === "full") { set(b + "ladezustand", 100); set(b + "spannung_dc", 428); }
+    if (sc === "unavailable") for (const id of Object.keys(states)) if (id.startsWith(b)) set(id, "unavailable");
+  }
+
+  const log = (msg) => (document.getElementById("log").textContent = `${new Date().toLocaleTimeString()}  ${msg}\n` + document.getElementById("log").textContent);
+
+  function buildHass() {
+    const lang = document.getElementById("lang").value;
+    const entities = {};
+    for (const id of Object.keys(states)) {
+      entities[id] = { entity_id: id, device_id: id.includes("byd_") ? BAT : id.includes("solarnet") ? NET : INV, platform: "fronius" };
+    }
+    return {
+      states: { ...states },
+      entities,
+      devices: {
+        [BAT]: { id: BAT, name: "BYD Battery-Box Premium HV", manufacturer: "BYD", model: "BYD Battery-Box Premium HV" },
+        [INV]: { id: INV, name: "Wechselrichter", manufacturer: "Fronius", model: "GEN24/Tauro/Verto" },
+      },
+      language: lang,
+      locale: { language: lang },
+      config: { time_zone: "Europe/Berlin" },
+      // recorder statistics: mean house consumption of the last minutes
+      callWS(msg) {
+        log(`ws ${msg.type} ${msg.statistic_id} ${JSON.stringify(msg.rolling_window)}`);
+        return new Promise((r) => setTimeout(() => r({ mean: 1240.6 }), 300));
+      },
+      callService(domain, service, data) {
+        log(`${domain}.${service} ${JSON.stringify(data)}`);
+        // simulate the inverter answering after a moment
+        setTimeout(() => {
+          const id = data.entity_id;
+          if (service === "set_value") set(id, data.value);
+          if (service === "turn_on") set(id, "on");
+          if (service === "turn_off") set(id, "off");
+          const forcing = states["switch.wechselrichter_begrenzung_der_entladeleistung_der_batterie"].state === "on" &&
+            Number(states["number.wechselrichter_grenzwert_fur_die_entladeleistung_der_batterie"].state) < 0;
+          if (document.getElementById("scenario").value !== "unavailable")
+            set("sensor.byd_battery_box_premium_hv_stromstarke_dc", forcing ? 12.1 : 0);
+          push();
+        }, 600);
+        return Promise.resolve();
+      },
+    };
+  }
+
+  const card1 = document.createElement("byd-battery-card");
+  const card2 = document.createElement("byd-battery-card");
+  card1.setConfig({});
+  card2.setConfig({ title: "Hausakku", show_details: false, force_charge_target: 80, force_charge_power: 50 });
+  document.getElementById("slot1").appendChild(card1);
+  document.getElementById("slot2").appendChild(card2);
+
+  function push() {
+    const hass = buildHass();
+    card1.hass = hass;
+    card2.hass = hass;
+  }
+  function reset() {
+    applyScenario(document.getElementById("scenario").value);
+    document.body.classList.toggle("dark", document.getElementById("dark").checked);
+    push();
+  }
+  document.querySelectorAll("select, input").forEach((el) => el.addEventListener("change", reset));
+  window.addEventListener("hass-more-info", (e) => log(`more-info ${e.detail.entityId}`));
+  reset();
+</script>
+</body>
+</html>
