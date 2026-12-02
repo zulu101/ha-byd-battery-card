@@ -1,0 +1,6 @@
+{
+  "name": "BYD Battery-Box HVS Card",
+  "filename": "byd-battery-card.js",
+  "render_readme": true,
+  "homeassistant": "2024.10.0"
+}

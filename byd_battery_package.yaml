@@ -1,0 +1,77 @@
+# ---------------------------------------------------------------------------
+# BYD Battery-Box HVS – Helfer & Automationen für die byd-battery-card
+# Ablage: /config/packages/byd_battery_package.yaml
+# configuration.yaml:
+#   homeassistant:
+#     packages: !include_dir_named packages
+#
+# Entity-IDs unten an die eigene Installation anpassen!
+# ---------------------------------------------------------------------------
+
+input_boolean:
+  byd_schnellladung:
+    name: BYD Schnellladung aktiv
+    icon: mdi:battery-charging-high
+
+automation:
+  # Schnellladung automatisch beenden, sobald der Akku voll ist
+  - id: byd_schnellladung_ende_bei_100
+    alias: "BYD: Schnellladung bei 100 % beenden"
+    mode: single
+    triggers:
+      - trigger: numeric_state
+        entity_id: sensor.byd_battery_box_premium_hv_state_of_charge
+        above: 99.5
+        for: "00:02:00"
+    conditions:
+      - condition: state
+        entity_id: input_boolean.byd_schnellladung
+        state: "on"
+    actions:
+      - action: select.select_option
+        target:
+          entity_id: select.fronius_storage_control_mode
+        data:
+          option: "Auto"
+      - action: input_boolean.turn_off
+        target:
+          entity_id: input_boolean.byd_schnellladung
+      - action: persistent_notification.create
+        data:
+          title: "BYD Batterie"
+          message: "Schnellladung abgeschlossen – Batterie ist voll, Modus wieder Auto."
+
+  # Sicherheitsnetz: nach spätestens 4 h zurück auf Auto
+  - id: byd_schnellladung_timeout
+    alias: "BYD: Schnellladung Timeout"
+    triggers:
+      - trigger: state
+        entity_id: input_boolean.byd_schnellladung
+        to: "on"
+        for: "04:00:00"
+    actions:
+      - action: select.select_option
+        target:
+          entity_id: select.fronius_storage_control_mode
+        data:
+          option: "Auto"
+      - action: input_boolean.turn_off
+        target:
+          entity_id: input_boolean.byd_schnellladung
+
+  # Wird der Modus extern (App/Web-UI) zurückgestellt, Flag zurücksetzen
+  - id: byd_schnellladung_flag_sync
+    alias: "BYD: Schnellladung-Flag synchronisieren"
+    triggers:
+      - trigger: state
+        entity_id: select.fronius_storage_control_mode
+    conditions:
+      - condition: template
+        value_template: "{{ trigger.to_state.state != 'Charge from Grid' }}"
+      - condition: state
+        entity_id: input_boolean.byd_schnellladung
+        state: "on"
+    actions:
+      - action: input_boolean.turn_off
+        target:
+          entity_id: input_boolean.byd_schnellladung
